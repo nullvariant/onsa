@@ -1,0 +1,10 @@
+# Directives in a commit message that make GitHub start no workflow run for the push or the
+# pull request (GitHub docs, "Skipping workflow runs"). pre-push refuses commits that carry
+# one, because the CI stage of the secret scan would then not start. A line is matched ignoring
+# case, and whitespace in it matches any amount of whitespace, including none.
+[skip ci]
+[ci skip]
+[no ci]
+[skip actions]
+[actions skip]
+skip-checks: true

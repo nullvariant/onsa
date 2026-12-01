@@ -1,0 +1,20 @@
+# derived from gitleaks v8.30.1 cmd/root.go, sources/git.go
+#
+# The warnings (WRN lines) of the pinned gitleaks that mean nothing is wrong. scan.sh refuses a
+# scan whose log holds any other warning, because every other warning of gitleaks reports skipped,
+# partial or unread content, or a problem with an argument or a config.
+#
+# One extended regular expression per line, matched against the whole message that follows the
+# timestamp and the level; none of these messages carries key=value fields. The version above is
+# that of GITLEAKS_VERSION in gitleaks-pin.env, and tests/gitleaks-pin.test.mts fails when the two
+# differ.
+#
+# cmd/root.go, logging.Warn().Msgf("leaks found: %d", len(findings)): the summary of a scan that
+# found something.
+leaks found: [0-9]+
+# sources/git.go logs a line of git's stderr as a warning when it holds one of five strings; two
+# are git's own housekeeping lines (git's builtin/gc.c prints them, with the final period, when a
+# command starts `gc --auto` in the background). The other three report that rename detection was
+# skipped, so they are not benign here.
+Auto packing the repository in background for optimum performance\.
+See "git help gc" for manual housekeeping\.
