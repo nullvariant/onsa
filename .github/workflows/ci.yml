@@ -16,8 +16,7 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   lint:
@@ -29,7 +28,7 @@ jobs:
       - name: Harden Runner
         uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
         with:
-          egress-policy: audit
+          egress-policy: audit # audit, not block: pnpm install reaches the npm registry
 
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -63,7 +62,7 @@ jobs:
       - name: Harden Runner
         uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
         with:
-          egress-policy: audit
+          egress-policy: audit # audit, not block: pnpm install reaches the npm registry
 
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -94,7 +93,7 @@ jobs:
       - name: Harden Runner
         uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
         with:
-          egress-policy: audit
+          egress-policy: audit # audit, not block: pnpm install reaches the npm registry and the test command may reach more
 
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -136,53 +135,72 @@ jobs:
       - name: Harden Runner
         uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          # Only git fetches of the two checkouts: github.com, plus api.github.com for checkout.
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
 
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
 
-      - name: Checkout onsa configs
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          repository: nullvariant/onsa
-          path: .onsa-configs
-          sparse-checkout: configs/gitignore
-          persist-credentials: false
+      # This step and the fetch step below are the same in every job that fetches onsa (the job of
+      # secret-scan.yml and the two jobs of ci.yml); only ONSA_SPARSE_PATHS differs. A step cannot
+      # be shared between jobs, and a composite action would have to come from a checkout that
+      # needs the commit resolved here, so tests/workflows.test.mts keeps the copies equal.
+      # job.workflow_sha and job.workflow_repository describe the file that defines this job,
+      # i.e. the onsa commit the caller pinned. The github context describes the caller, and a
+      # fork of onsa that a caller pins is resolved through job.workflow_repository.
+      - name: Resolve the pinned onsa commit
+        id: pinned-onsa
+        env:
+          ONSA_SHA: ${{ job.workflow_sha }}
+          ONSA_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if ! echo "$ONSA_SHA" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error::Could not resolve the onsa commit of this workflow (job.workflow_sha='$ONSA_SHA')"
+            exit 1
+          fi
+          if ! echo "$ONSA_REPOSITORY" | grep -qE '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "::error::Could not resolve the onsa repository of this workflow (job.workflow_repository='$ONSA_REPOSITORY')"
+            exit 1
+          fi
+          echo "sha=$ONSA_SHA" >> "$GITHUB_OUTPUT"
+          echo "repository=$ONSA_REPOSITORY" >> "$GITHUB_OUTPUT"
+
+      # A plain git fetch, not actions/checkout: that action places a repository inside the
+      # work tree only, and onsa's scripts and configs must stay out of the tree being scanned.
+      # The directory is written to PINNED_ONSA_DIRECTORY for the steps that follow, so the path is
+      # spelled once.
+      - name: Fetch onsa scripts and configs at the pinned commit
+        env:
+          ONSA_SHA: ${{ steps.pinned-onsa.outputs.sha }}
+          ONSA_REPOSITORY: ${{ steps.pinned-onsa.outputs.repository }}
+          ONSA_REMOTE_BASE: https://github.com
+          ONSA_SPARSE_PATHS: configs/gitignore scripts/ci
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          pinned_onsa_directory="${RUNNER_TEMP}/pinned-onsa"
+          git init -q "$pinned_onsa_directory"
+          # The paths are split on purpose.
+          # shellcheck disable=SC2086
+          git -C "$pinned_onsa_directory" sparse-checkout set --cone $ONSA_SPARSE_PATHS
+          git -C "$pinned_onsa_directory" remote add origin "${ONSA_REMOTE_BASE}/${ONSA_REPOSITORY}.git"
+          git -C "$pinned_onsa_directory" fetch -q --depth 1 origin "$ONSA_SHA"
+          git -C "$pinned_onsa_directory" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          fetched_sha="$(git -C "$pinned_onsa_directory" rev-parse HEAD)"
+          if [ "$fetched_sha" != "$ONSA_SHA" ]; then
+            echo "::error::Fetched ${fetched_sha} instead of the pinned ${ONSA_SHA}"
+            exit 1
+          fi
+          echo "PINNED_ONSA_DIRECTORY=${pinned_onsa_directory}" >> "$GITHUB_ENV"
 
       - name: Check .gitignore security baseline
         run: |
-          baseline=".onsa-configs/configs/gitignore/security-baseline.gitignore"
-          gitignore=".gitignore"
-
-          if [ ! -f "$gitignore" ]; then
-            echo "::error::.gitignore not found"
-            exit 1
-          fi
-
-          if [ ! -f "$baseline" ]; then
-            echo "::error::Baseline template not found at $baseline"
-            exit 1
-          fi
-
-          missing=0
-          while IFS= read -r line; do
-            case "$line" in
-              ""|\#*) continue ;;
-            esac
-            if ! grep -qFx "$line" "$gitignore"; then
-              echo "::error::Missing baseline entry: $line"
-              missing=$((missing + 1))
-            fi
-          done < "$baseline"
-
-          if [ "$missing" -gt 0 ]; then
-            echo "::error::$missing baseline entries missing from .gitignore"
-            exit 1
-          fi
-
-          echo "All baseline entries present in .gitignore"
+          bash "${PINNED_ONSA_DIRECTORY}/scripts/ci/check-gitignore-conformance.sh" \
+            "${PINNED_ONSA_DIRECTORY}/configs/gitignore/security-baseline.gitignore" .gitignore
 
   python-config-conformance:
     name: Python Config Conformance
@@ -194,74 +212,70 @@ jobs:
       - name: Harden Runner
         uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
         with:
-          egress-policy: audit
+          egress-policy: audit # audit, not block: setup-python downloads the interpreter from GitHub release assets and the hosts are not pinned down
 
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
 
-      - name: Checkout onsa configs
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          repository: nullvariant/onsa
-          path: .onsa-configs
-          sparse-checkout: configs/python
-          persist-credentials: false
+      # This step and the fetch step below are the same in every job that fetches onsa (the job of
+      # secret-scan.yml and the two jobs of ci.yml); only ONSA_SPARSE_PATHS differs. A step cannot
+      # be shared between jobs, and a composite action would have to come from a checkout that
+      # needs the commit resolved here, so tests/workflows.test.mts keeps the copies equal.
+      # job.workflow_sha and job.workflow_repository describe the file that defines this job,
+      # i.e. the onsa commit the caller pinned. The github context describes the caller, and a
+      # fork of onsa that a caller pins is resolved through job.workflow_repository.
+      - name: Resolve the pinned onsa commit
+        id: pinned-onsa
+        env:
+          ONSA_SHA: ${{ job.workflow_sha }}
+          ONSA_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if ! echo "$ONSA_SHA" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error::Could not resolve the onsa commit of this workflow (job.workflow_sha='$ONSA_SHA')"
+            exit 1
+          fi
+          if ! echo "$ONSA_REPOSITORY" | grep -qE '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "::error::Could not resolve the onsa repository of this workflow (job.workflow_repository='$ONSA_REPOSITORY')"
+            exit 1
+          fi
+          echo "sha=$ONSA_SHA" >> "$GITHUB_OUTPUT"
+          echo "repository=$ONSA_REPOSITORY" >> "$GITHUB_OUTPUT"
+
+      # A plain git fetch, not actions/checkout: that action places a repository inside the
+      # work tree only, and onsa's scripts and configs must stay out of the tree being scanned.
+      # The directory is written to PINNED_ONSA_DIRECTORY for the steps that follow, so the path is
+      # spelled once.
+      - name: Fetch onsa scripts and configs at the pinned commit
+        env:
+          ONSA_SHA: ${{ steps.pinned-onsa.outputs.sha }}
+          ONSA_REPOSITORY: ${{ steps.pinned-onsa.outputs.repository }}
+          ONSA_REMOTE_BASE: https://github.com
+          ONSA_SPARSE_PATHS: configs/python scripts/ci
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          pinned_onsa_directory="${RUNNER_TEMP}/pinned-onsa"
+          git init -q "$pinned_onsa_directory"
+          # The paths are split on purpose.
+          # shellcheck disable=SC2086
+          git -C "$pinned_onsa_directory" sparse-checkout set --cone $ONSA_SPARSE_PATHS
+          git -C "$pinned_onsa_directory" remote add origin "${ONSA_REMOTE_BASE}/${ONSA_REPOSITORY}.git"
+          git -C "$pinned_onsa_directory" fetch -q --depth 1 origin "$ONSA_SHA"
+          git -C "$pinned_onsa_directory" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          fetched_sha="$(git -C "$pinned_onsa_directory" rev-parse HEAD)"
+          if [ "$fetched_sha" != "$ONSA_SHA" ]; then
+            echo "::error::Fetched ${fetched_sha} instead of the pinned ${ONSA_SHA}"
+            exit 1
+          fi
+          echo "PINNED_ONSA_DIRECTORY=${pinned_onsa_directory}" >> "$GITHUB_ENV"
 
       - name: Setup Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
 
       - name: Check Python config conformance
         run: |
-          pyproject="pyproject.toml"
-          if [ ! -f "$pyproject" ]; then
-            echo "::error::pyproject.toml not found"
-            exit 1
-          fi
-
-          check_toml_conformance() {
-            local expected_file="$1"
-            local target_file="$2"
-            local label="$3"
-            python3 <<PYTHON
-          import tomllib, sys, os
-          with open(os.environ["EXPECTED_FILE"], "rb") as f:
-              expected = tomllib.load(f)
-          with open(os.environ["TARGET_FILE"], "rb") as f:
-              actual = tomllib.load(f)
-          errors = []
-          for section, values in expected.items():
-              actual_section = actual.get(section, {})
-              for key, exp_val in values.items():
-                  act_val = actual_section.get(key)
-                  if act_val is None:
-                      errors.append(f"{section}.{key}: missing (expected {exp_val!r})")
-                  elif act_val != exp_val:
-                      errors.append(f"{section}.{key}: {act_val!r} != {exp_val!r}")
-          if errors:
-              for e in errors:
-                  print(f"::error::{e}", file=sys.stderr)
-              sys.exit(1)
-          else:
-              print(f"{os.environ['LABEL']} config: all mandatory flags present")
-          PYTHON
-          }
-
-          exit_code=0
-
-          echo "--- Checking ruff configuration ---"
-          EXPECTED_FILE=".onsa-configs/configs/python/ruff.expected.toml" \
-          TARGET_FILE="$pyproject" \
-          LABEL="ruff" \
-          check_toml_conformance || exit_code=1
-
-          echo "--- Checking mypy configuration ---"
-          EXPECTED_FILE=".onsa-configs/configs/python/mypy.expected.toml" \
-          TARGET_FILE="$pyproject" \
-          LABEL="mypy" \
-          check_toml_conformance || exit_code=1
-
-          exit $exit_code
+          bash "${PINNED_ONSA_DIRECTORY}/scripts/ci/check-python-config-conformance.sh" \
+            pyproject.toml "${PINNED_ONSA_DIRECTORY}/configs/python"
