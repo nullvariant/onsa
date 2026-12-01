@@ -1,0 +1,57 @@
+# Pre-commit configuration template for repositories without a JS/TS or Python
+# toolchain (static sites, documentation-only repositories).
+# Authority: source code quality tooling standard.
+#
+# Usage:
+# 1. Copy this file to .pre-commit-config.yaml in the consumer repository.
+# 2. Copy configs/gitleaks/.gitleaks.toml verbatim to the consumer repository root
+#    (CI fails when the copy differs from onsa's file at the pinned onsa version).
+# 3. Replace the placeholder `rev` of the onsa repository below with the full commit SHA
+#    of the onsa release you pin, the same one as in .github/workflows/secret-scan.yml, and
+#    the placeholder tag in its comment with that tag. onsa has published no release tag yet;
+#    the tag is the version of the first release. Every `rev` is a full commit SHA with the
+#    version in a `# frozen:` comment, the form `pre-commit autoupdate --freeze` writes.
+# 4. Install gitleaks at the version the gitleaks hook below pins and put it on PATH
+#    (the pre-push hook runs it from there and fails on any other version), then run
+#    `pre-commit install`. default_install_hook_types installs both the pre-commit and
+#    the pre-push hook.
+# The hooks can be skipped locally (git commit/push --no-verify); CI is what cannot.
+
+# Shared hooks (pre-commit-hooks, gitleaks, onsa) are duplicated in all three templates
+# (.pre-commit-config-js-ts.yaml, .pre-commit-config-python.yaml,
+# .pre-commit-config-generic.yaml). Update all three files on version bumps.
+
+default_install_hook_types: [pre-commit, pre-push]
+# Hooks without their own `stages` run at pre-commit only. A hook that declares stages in its
+# own manifest (check-added-large-files, end-of-file-fixer and trailing-whitespace declare
+# pre-push too) keeps them unless the stage is pinned here, so those three pin it.
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        stages: [pre-commit]
+      - id: end-of-file-fixer
+        stages: [pre-commit]
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+        stages: [pre-commit]
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+        args: ["--config", ".gitleaks.toml", "--ignore-gitleaks-allow"]
+
+  # Scans the commits being pushed (full diffs, -diff and NUL files, messages, headers, file
+  # names) with onsa's canonical config; fails on a .gitleaksignore or a gitleaks of another
+  # version. pre-commit hands a hook only the first ref of a push; CI covers every ref.
+  - repo: https://github.com/nullvariant/onsa
+    rev: "0000000000000000000000000000000000000000" # frozen: vX.Y.Z
+    hooks:
+      - id: secret-scan-pre-push
