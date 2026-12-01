@@ -1,0 +1,10 @@
+# Hooks that onsa provides to the repositories that consume it. Reference this repository
+# by full commit SHA in .pre-commit-config.yaml (see configs/pre-commit/).
+- id: secret-scan-pre-push
+  name: secret scan (commits being pushed)
+  description: Scan the commits being pushed with onsa's canonical gitleaks config (needs gitleaks on PATH, at the pinned version).
+  entry: scripts/secret-scan/scan.sh pre-push
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [pre-push]
