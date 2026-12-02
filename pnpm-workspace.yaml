@@ -10,6 +10,13 @@ strictDepBuilds: true
 # Wait 7 days (10080 minutes) before taking a freshly published version, so a hijacked or
 # withdrawn release is not pulled in. pnpm's own default is 1 day.
 minimumReleaseAge: 10080
+# Transitive dependencies resolve only from the registry, the workspace or trusted sources,
+# never from a git repository or tarball URL that a dependency's author chose.
+blockExoticSubdeps: true
+# Refuse a version whose trust evidence (provenance, trusted publishing) is weaker than an
+# earlier release of the same package, as a hijacked release often is. Both are stated
+# explicitly because pnpm's defaults can change between versions.
+trustPolicy: no-downgrade
 # eslint-plugin-jsx-a11y has not yet declared ESLint 10 in its peer range.
 # pnpm 11 reads its settings from this file, not from the "pnpm" field of package.json.
 peerDependencyRules:
