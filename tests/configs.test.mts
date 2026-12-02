@@ -97,6 +97,7 @@ type PreCommitHook = {
 	pass_filenames?: boolean;
 	always_run?: boolean;
 	stages?: string[];
+	exclude?: string;
 };
 type PreCommitRepository = {
 	repo: string;
@@ -275,6 +276,34 @@ describe("pre-commit templates", () => {
 			expect(onsaEntry?.hooks.map((hook) => hook.id)).toEqual([
 				secretScanPrePushHookId,
 			]);
+		}
+	});
+
+	it("leave JSON with comments (tsconfig.json, jsconfig.json, .vscode/*.json) to check-json's exclude, and check the rest", () => {
+		for (const toolchain of toolchains) {
+			const hook = readPreCommitConfig(resolveTemplatePath(toolchain))
+				.repos.flatMap((entry) => entry.hooks)
+				.find((candidate) => candidate.id === "check-json");
+			expect(hook?.exclude, toolchain).toBeDefined();
+			const excluded = new RegExp(hook?.exclude ?? "");
+			for (const path of [
+				"tsconfig.json",
+				"cosmos/tsconfig.json",
+				"packages/web/tsconfig.app.json",
+				"jsconfig.json",
+				".vscode/settings.json",
+				"apps/a/.vscode/launch.json",
+			]) {
+				expect(excluded.test(path), `${toolchain}: ${path}`).toBe(true);
+			}
+			for (const path of [
+				"package.json",
+				"src/data.json",
+				"config/vscode-settings.json",
+				"tsconfig-notes/data.json",
+			]) {
+				expect(excluded.test(path), `${toolchain}: ${path}`).toBe(false);
+			}
 		}
 	});
 

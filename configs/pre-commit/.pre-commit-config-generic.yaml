@@ -26,6 +26,8 @@ repos:
         stages: [pre-commit]
       - id: check-yaml
       - id: check-json
+        # tsconfig.json, jsconfig.json and .vscode/*.json are JSON with comments (JSONC)
+        exclude: '(^|/)(ts|js)config[^/]*\.json$|(^|/)\.vscode/'
       - id: check-added-large-files
         stages: [pre-commit]
       - id: mixed-line-ending
