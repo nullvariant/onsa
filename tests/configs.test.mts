@@ -278,6 +278,18 @@ describe("pre-commit templates", () => {
 		}
 	});
 
+	it("state nothing that is false once the file is copied and pinned", () => {
+		for (const toolchain of toolchains) {
+			const comments = readFileSync(resolveTemplatePath(toolchain), "utf8")
+				.split("\n")
+				.filter((line) => line.startsWith("#"))
+				.join("\n");
+			expect(comments, toolchain).not.toMatch(
+				/placeholder|release tag yet|Copy this file|Usage:|configs\/|\.pre-commit-config-(js-ts|python|generic)|template/i,
+			);
+		}
+	});
+
 	it("pin the same shared repos at the same revisions", () => {
 		const reference = listSharedRepositoryRevisions(
 			readPreCommitConfig(resolveTemplatePath("js-ts")),

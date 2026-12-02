@@ -1,25 +1,14 @@
-# Pre-commit configuration template for repositories without a JS/TS or Python
-# toolchain (static sites, documentation-only repositories).
+# Pre-commit configuration for repositories without a JS/TS or Python toolchain
+# (static sites, documentation-only repositories, JS/TS repositories without vitest).
 # Authority: source code quality tooling standard.
 #
-# Usage:
-# 1. Copy this file to .pre-commit-config.yaml in the consumer repository.
-# 2. Copy configs/gitleaks/.gitleaks.toml verbatim to the consumer repository root
-#    (CI fails when the copy differs from onsa's file at the pinned onsa version).
-# 3. Replace the placeholder `rev` of the onsa repository below with the full commit SHA
-#    of the onsa release you pin, the same one as in .github/workflows/secret-scan.yml, and
-#    the placeholder tag in its comment with that tag. onsa has published no release tag yet;
-#    the tag is the version of the first release. Every `rev` is a full commit SHA with the
-#    version in a `# frozen:` comment, the form `pre-commit autoupdate --freeze` writes.
-# 4. Install gitleaks at the version the gitleaks hook below pins and put it on PATH
-#    (the pre-push hook runs it from there and fails on any other version), then run
-#    `pre-commit install`. default_install_hook_types installs both the pre-commit and
-#    the pre-push hook.
+# default_install_hook_types installs both the pre-commit and the pre-push hook with
+# `pre-commit install`. The gitleaks hook runs gitleaks from PATH, and the pre-push hook
+# fails on any other version than the one the gitleaks hook pins.
+# The onsa rev is its full commit SHA, the same one as in .github/workflows/secret-scan.yml.
+# Every rev is a full commit SHA with the version in a `# frozen:` comment, the form
+# `pre-commit autoupdate --freeze` writes.
 # The hooks can be skipped locally (git commit/push --no-verify); CI is what cannot.
-
-# Shared hooks (pre-commit-hooks, gitleaks, onsa) are duplicated in all three templates
-# (.pre-commit-config-js-ts.yaml, .pre-commit-config-python.yaml,
-# .pre-commit-config-generic.yaml). Update all three files on version bumps.
 
 default_install_hook_types: [pre-commit, pre-push]
 # Hooks without their own `stages` run at pre-commit only. A hook that declares stages in its

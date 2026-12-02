@@ -1095,7 +1095,15 @@ describe.each([
 		});
 	});
 
-	it("says that onsa has published no release tag yet", () => {
-		expect(raw).toContain("no release tag yet");
+	it("states nothing that is false once the file is copied and pinned", () => {
+		// The header is written for the copy: no instruction to copy or replace, no placeholder
+		// talk, no reference to a template file or to a path the consumer repository lacks.
+		const comments = raw
+			.split("\n")
+			.filter((line) => line.startsWith("#"))
+			.join("\n");
+		expect(comments).not.toMatch(
+			/placeholder|release tag yet|Copy this file|Usage:|configs\/|-caller\.yml/i,
+		);
 	});
 });
