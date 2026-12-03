@@ -23,6 +23,7 @@ type PackageRule = {
 	matchManagers?: string[];
 	matchUpdateTypes?: string[];
 	matchCurrentVersion?: string;
+	minimumReleaseAge?: string;
 	enabled?: boolean;
 	automerge?: boolean;
 	groupName?: string;
@@ -187,7 +188,12 @@ const supportedMatchKeys = [
 	"matchUpdateTypes",
 	"matchCurrentVersion",
 ];
-const supportedEffectKeys = ["enabled", "automerge", "groupName"];
+const supportedEffectKeys = [
+	"minimumReleaseAge",
+	"enabled",
+	"automerge",
+	"groupName",
+];
 
 /** Renovate's glob: `*` stays inside one path segment, so `@scope/pkg-*` does not cross a `/`. */
 function matchesGlob(pattern: string, value: string): boolean {
@@ -291,6 +297,14 @@ describe("configs/renovate/renovate.json", () => {
 	it("waits 7 days for a new version and never treats a version without a release date as old enough", () => {
 		expect(template.minimumReleaseAge).toBe("7 days");
 		expect(template.minimumReleaseAgeBehaviour).toBe("timestamp-required");
+	});
+
+	it("states the 7-day wait in every rule that names packages, as Semgrep's package_managers rule asks of each such rule", () => {
+		const naming = rules.filter((rule) => rule.matchPackageNames);
+		expect(naming.length).toBeGreaterThan(0);
+		for (const rule of naming) {
+			expect(rule.minimumReleaseAge, rule.description).toBe("7 days");
+		}
 	});
 
 	it("leaves merging to Renovate, after the checks, rather than to GitHub's auto-merge", () => {

@@ -164,7 +164,7 @@ A pull request is merged without a person only when all of these hold, and only 
 
 Everything else (a major version, a 0.x version, an onsa minor or major, anything that touches a workflow) is left to the owner. Dependabot's pull requests are never merged automatically; Renovate's matching pull request is the one that is.
 
-The vulnerability-fix rules do not wait for the release age, because the hole stays open while waiting. A new onsa version waits 7 days, and a version whose publish date Renovate cannot read is not taken (`minimumReleaseAgeBehaviour: timestamp-required`).
+The vulnerability-fix rules do not wait for the release age, because the hole stays open while waiting. A new onsa version waits 7 days, and a version whose publish date Renovate cannot read is not taken (`minimumReleaseAgeBehaviour: timestamp-required`). Every rule that names packages also states the 7 days itself, because Semgrep's `package_managers` rule asks for it in each such rule; for a vulnerability fix, the wait is replaced by the default of Renovate's `vulnerabilityAlerts` option, which sets `minimumReleaseAge` to `null` ([Renovate: options source](https://github.com/renovatebot/renovate/blob/main/lib/config/options/index.ts)).
 
 ### Adopting them in a repository
 

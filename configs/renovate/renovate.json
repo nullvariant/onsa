@@ -16,6 +16,7 @@
 		{
 			"description": "The one exception to security-only: new versions of onsa, the reusable workflow and the packages. A vulnerability fix does not wait for the release age; an onsa update does.",
 			"matchPackageNames": ["nullvariant/onsa", "@nullvariant/onsa-*"],
+			"minimumReleaseAge": "7 days",
 			"enabled": true
 		},
 		{
@@ -34,24 +35,28 @@
 				"astral-sh/ruff-pre-commit"
 			],
 			"matchUpdateTypes": ["minor"],
+			"minimumReleaseAge": "7 days",
 			"automerge": false
 		},
 		{
 			"description": "A patch of an onsa package is merged without a person even while the package is 0.x: onsa raises its own version by the effect on the repositories that use it.",
 			"matchPackageNames": ["@nullvariant/onsa-*"],
 			"matchUpdateTypes": ["patch"],
+			"minimumReleaseAge": "7 days",
 			"automerge": true
 		},
 		{
 			"description": "An onsa minor changes the output and a major can fail CI, so neither is merged without a person.",
 			"matchPackageNames": ["@nullvariant/onsa-*"],
 			"matchUpdateTypes": ["minor", "major"],
+			"minimumReleaseAge": "7 days",
 			"automerge": false
 		},
 		{
 			"description": "The onsa workflow reference and the onsa rev of .pre-commit-config.yaml must be the same commit, so one PR moves both. It changes a workflow, so it is not merged without a person.",
 			"matchPackageNames": ["nullvariant/onsa"],
 			"matchManagers": ["github-actions", "pre-commit"],
+			"minimumReleaseAge": "7 days",
 			"groupName": "onsa",
 			"automerge": false
 		},
