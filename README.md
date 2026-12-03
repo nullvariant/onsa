@@ -86,17 +86,17 @@ onsa's own pull request scan (`onsa-secret-scan.yml`) calls the reusable workflo
 
 ### Adopting it in a repository
 
-onsa has published no release tag yet. The pin below is a commit SHA; the tag in the comment next to it is the version of onsa's first release, and the pin is the commit that release will name.
+The pin is the full commit SHA of an onsa release, with the version tag of that release in the comment next to it.
 
-1. Pick the onsa commit to pin (the release commit, once there is one). Note its full 40-character SHA and the version tag it carries.
+1. Pick the onsa release to pin. Note its full 40-character commit SHA and its version tag.
 2. Copy `configs/gitleaks/.gitleaks.toml` from that commit to the repository root as `.gitleaks.toml`, byte for byte. Do not edit it.
 3. Copy one of the pre-commit templates to `.pre-commit-config.yaml`, by toolchain, and replace the placeholder `rev` of the onsa repository in it with the SHA from step 1 (every `rev` is a full SHA with its version in a `# frozen:` comment):
 
-   | Template                                             | For                                               |
-   | ---------------------------------------------------- | ------------------------------------------------- |
-   | `configs/pre-commit/.pre-commit-config-js-ts.yaml`   | JavaScript / TypeScript repositories              |
-   | `configs/pre-commit/.pre-commit-config-python.yaml`  | Python repositories                               |
-   | `configs/pre-commit/.pre-commit-config-generic.yaml` | No JS/TS or Python toolchain (static sites, docs) |
+   | Template                                             | For                                                                                      |
+   | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+   | `configs/pre-commit/.pre-commit-config-js-ts.yaml`   | JavaScript / TypeScript repositories that use vitest                                     |
+   | `configs/pre-commit/.pre-commit-config-python.yaml`  | Python repositories                                                                      |
+   | `configs/pre-commit/.pre-commit-config-generic.yaml` | No JS/TS or Python toolchain (static sites, docs), and JS/TS repositories without vitest |
 
 4. Install [gitleaks](https://github.com/gitleaks/gitleaks) on your `PATH` at the version the template's gitleaks hook pins, then run `pre-commit install`. The template's `default_install_hook_types` installs both the pre-commit and the pre-push hook.
 5. Copy `configs/workflows/secret-scan-caller.yml` to `.github/workflows/secret-scan.yml` and replace the placeholder SHA and tag with the values from step 1. Keep the triggers a plain `push` and `pull_request`. The reference must stay pinned by full commit SHA, with the version tag in the trailing comment:
@@ -106,7 +106,10 @@ onsa has published no release tag yet. The pin below is a commit SHA; the tag in
    ```
 
 6. Copy `configs/workflows/secret-scan-audit-caller.yml` to `.github/workflows/secret-scan-audit.yml` with the same SHA and tag.
-7. Add the outer layer (see above).
+7. Remove every job whose purpose is a secret scan (a SAST job that includes a secrets ruleset is not one) and that runs directly, such as `gitleaks/gitleaks-action`, in `ci.yml`, `security.yml` or a file of its own: `secret-scan.yml` is the single entry point, and a second scan is a second thing to keep working. Delete the file if the scan is all it does; otherwise delete only that job. Keep the rest of the workflow. Note any repository secret only that job used (for example `GITLEAKS_LICENSE`) so it can be deleted, and update a required status check that named the removed job.
+8. Add the outer layer (see above).
+
+If the repository's `.gitignore` ignores names that contain `secret` (a pattern such as `*secret*`), it also ignores `.github/workflows/secret-scan.yml` and `secret-scan-audit.yml`, and `git add` refuses them. Add `!.github/workflows/secret-scan*.yml` after the last such pattern, with a comment saying why; the exception re-includes nothing else.
 
 `secret-scan.yml` is the single entry point: `security.yml` (dependency review and Semgrep) does not scan for secrets.
 
@@ -136,7 +139,7 @@ In this order:
 3. Audit the whole history with the new config, locally or with the audit workflow, and resolve what it reports (rotate real secrets; fix or remove the files of placeholders). The new config reads paths and content the old one skipped, so old history can hold findings the old config never showed. CI and pre-push scan only new commits, so they do not fail on those findings; the audit does.
 4. Replace tag-only references to onsa's workflows with SHA references that carry the tag in a comment.
 5. Remove the `enable-gitleaks` input from callers of `security.yml`; it no longer scans for secrets.
-6. Add the callers, the templates and the outer layer (see above).
+6. Add the callers, the templates and the outer layer (see above), and remove the jobs that run a secret scan directly (step 7 of adopting).
 
 ### Reusable security workflow
 
