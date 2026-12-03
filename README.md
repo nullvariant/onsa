@@ -144,3 +144,49 @@ In this order:
 ### Reusable security workflow
 
 `.github/workflows/security.yml` bundles dependency review and Semgrep. It does not scan for secrets; use `secret-scan.yml`.
+
+## Dependency update bots
+
+Dependabot and Renovate open pull requests only for known-vulnerability fixes, plus one exception: Renovate also opens pull requests for new versions of onsa (the reusable workflow and the `@nullvariant/onsa-*` packages). A new version of anything else is not a reason to open a pull request.
+
+| File                                | Goes to                      | What it does                                                                                                   |
+| ----------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `configs/dependabot/dependabot.yml` | `.github/dependabot.yml`     | Turns off Dependabot's version updates. Security updates, which have their own limit, are not affected          |
+| `configs/renovate/renovate.json`    | `renovate.json`              | Security fixes only, plus onsa. Merges a fix without a person only where the rules below allow it             |
+
+### What the rules allow to merge without a person
+
+A pull request is merged without a person only when all of these hold, and only after its checks pass:
+
+- It is a vulnerability fix of a patch or minor version of a dependency at version 1.0 or later (not 0.x, whose releases promise no compatibility even for a patch), or a patch of an `@nullvariant/onsa-*` package.
+- The tool is not one that is locked to a minor version (`mypy`, `ruff`, `uv` and `pip-audit` in the template), because a minor release of such a tool can add an error that fails CI.
+- It does not change a workflow or the version of a reusable workflow or Action. The onsa reusable workflow is one of these, so an onsa update that touches it is always reviewed.
+
+Everything else (a major version, a 0.x version, an onsa minor or major, anything that touches a workflow) is left to the owner. Dependabot's pull requests are never merged automatically; Renovate's matching pull request is the one that is.
+
+The vulnerability-fix rules do not wait for the release age, because the hole stays open while waiting. A new onsa version waits 7 days, and a version whose publish date Renovate cannot read is not taken (`minimumReleaseAgeBehaviour: timestamp-required`).
+
+### Adopting them in a repository
+
+1. Copy `configs/dependabot/dependabot.yml` to `.github/dependabot.yml`. Delete the blocks of the ecosystems the repository does not use, and keep every other line: `open-pull-requests-limit: 0` is what turns the version updates off, and `cooldown` stays at 7 days. For a monorepo, replace `directory` of a block with `directories` (it accepts globs, such as `"/packages/*"`). For Python, use `package-ecosystem: "uv"` instead of `"pip"` when the repository has a `uv.lock`.
+2. Copy `configs/renovate/renovate.json` to `renovate.json`. Delete the rules for tools the repository does not use (the minor-lock rule when there is no Python, the onsa-package rules when it uses no onsa package). Do not reorder the rules: the last rule that matches wins, and the rule that bars merging a workflow change must stay last.
+3. Delete every rule that has `"automerge": true` if the pull request's checks do not yet cover lint, test, build and the dependency audit, and put the rules back when they do. Renovate merges a pull request once its checks are green; with no checks there is nothing that holds the merge back ([Renovate: automerge](https://docs.renovatebot.com/configuration-options/#automerge) warns that platform automerge can merge a pull request with failing tests when no status check is selected).
+4. Settings that are not in the files and must be on: the dependency graph, Dependabot alerts and Dependabot security updates (Renovate reads the alerts to know which fixes to open; [Renovate: vulnerabilityAlerts](https://docs.renovatebot.com/configuration-options/#vulnerabilityalerts)); the repository's checks as required status checks of the default branch, so that nothing is merged before they pass.
+
+### Merging them into an existing config
+
+Replace, do not add to: an existing `extends` (`config:recommended`, for example), grouping rules and automerge rules for ordinary updates are what produce "because a newer version exists" pull requests, so they go. Keep only what a repository genuinely needs:
+
+- The ecosystems and directories of its own manifests in `dependabot.yml`.
+- A rule that names a package for a reason that still holds after the change (a group that must move together, say).
+- A restriction on a package (`ignore` in Dependabot, `ignoreDeps` or `allowedVersions` in Renovate) also keeps a vulnerability fix for that package from arriving: Dependabot's options reference marks `ignore` as applying to security updates too. Keep one only if you can say why the hole it hides does not reach the repository, and write that reason next to it.
+
+Another bot (a merge service that merges Dependabot or Renovate pull requests by author) defeats the table above, because it merges whatever the author sent. Remove its rules for those authors.
+
+### Checking that it works
+
+A trial is the only proof; the files cannot show how a bot behaves on a real alert. After adopting:
+
+- No pull request appears for a version that is merely new, and a vulnerability fix appears for an alert (Dependabot's and Renovate's).
+- A trial onsa update from a pinned older version produces one pull request that moves both the workflow reference and the `rev` of the onsa entry in `.pre-commit-config.yaml`, and it is not merged without a person.
+- Renovate can read the versions and publish dates of the onsa packages from GitHub Packages; if it cannot, `timestamp-required` means no onsa package update is raised.

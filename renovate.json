@@ -1,8 +1,12 @@
 {
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"description": [
+		"onsa's own dependencies: Renovate raises PRs only for known-vulnerability fixes, and nothing is merged without the owner. onsa's own dependencies include the tools onsa bundles, and a change to them reaches every repository that uses onsa."
+	],
 	"extends": ["security:only-security-updates"],
 	"timezone": "Asia/Tokyo",
 	"dependencyDashboard": { "enabled": false },
 	"platformAutomerge": false,
-	"minimumReleaseAge": "7 days"
+	"minimumReleaseAge": "7 days",
+	"minimumReleaseAgeBehaviour": "timestamp-required"
 }
