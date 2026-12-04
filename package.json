@@ -1,7 +1,7 @@
 {
 	"name": "@nullvariant/onsa",
 	"private": true,
-	"packageManager": "pnpm@11.1.2",
+	"packageManager": "pnpm@11.11.0",
 	"engines": {
 		"node": ">=24",
 		"npm": "please-use-pnpm"
