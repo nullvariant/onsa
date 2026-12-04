@@ -34,6 +34,8 @@ type RenovateConfig = {
 	timezone: string;
 	dependencyDashboard: { enabled: boolean };
 	platformAutomerge: boolean;
+	ignoreTests: boolean;
+	toolSettings: { pnpmMinimumReleaseAgeExcludeSecurityUpdates: boolean };
 	minimumReleaseAge: string;
 	minimumReleaseAgeBehaviour: string;
 	"pre-commit"?: { enabled: boolean };
@@ -309,6 +311,14 @@ describe("configs/renovate/renovate.json", () => {
 
 	it("leaves merging to Renovate, after the checks, rather than to GitHub's auto-merge", () => {
 		expect(template.platformAutomerge).toBe(false);
+		// Renovate merges only when every status check has succeeded, unless this is true.
+		expect(template.ignoreTests).toBe(false);
+	});
+
+	it("lets a vulnerability fix younger than pnpm's own release age in, by that exact version only", () => {
+		expect(template.toolSettings).toEqual({
+			pnpmMinimumReleaseAgeExcludeSecurityUpdates: true,
+		});
 	});
 
 	it("manages the onsa rev of .pre-commit-config.yaml, which must equal the workflow's onsa commit", () => {
@@ -568,6 +578,8 @@ describe("onsa's own renovate.json", () => {
 			"timezone",
 			"dependencyDashboard",
 			"platformAutomerge",
+			"ignoreTests",
+			"toolSettings",
 			"minimumReleaseAge",
 			"minimumReleaseAgeBehaviour",
 		] as const) {

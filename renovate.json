@@ -7,6 +7,10 @@
 	"timezone": "Asia/Tokyo",
 	"dependencyDashboard": { "enabled": false },
 	"platformAutomerge": false,
+	"ignoreTests": false,
+	"toolSettings": {
+		"pnpmMinimumReleaseAgeExcludeSecurityUpdates": true
+	},
 	"minimumReleaseAge": "7 days",
 	"minimumReleaseAgeBehaviour": "timestamp-required"
 }
