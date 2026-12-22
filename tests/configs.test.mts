@@ -42,29 +42,16 @@ describe("configs/gitignore/security-baseline.gitignore", () => {
 		}
 	});
 
-	it("contains OS generated file patterns", () => {
+	it.each([
+		["OS generated file", ["**/.DS_Store", "**/Thumbs.db"]],
+		["Node.js", ["**/node_modules/", "**/*.tsbuildinfo"]],
+		["Python", ["**/__pycache__/", "**/.mypy_cache/", "**/.ruff_cache/"]],
+		["build output and coverage", ["**/dist/", "**/coverage/"]],
+	])("contains %s patterns", (_, patterns) => {
 		const content = readFileSync(baselinePath, "utf8");
-		expect(content).toContain("**/.DS_Store");
-		expect(content).toContain("**/Thumbs.db");
-	});
-
-	it("contains Node.js patterns", () => {
-		const content = readFileSync(baselinePath, "utf8");
-		expect(content).toContain("**/node_modules/");
-		expect(content).toContain("**/*.tsbuildinfo");
-	});
-
-	it("contains Python patterns", () => {
-		const content = readFileSync(baselinePath, "utf8");
-		expect(content).toContain("**/__pycache__/");
-		expect(content).toContain("**/.mypy_cache/");
-		expect(content).toContain("**/.ruff_cache/");
-	});
-
-	it("contains build output and coverage patterns", () => {
-		const content = readFileSync(baselinePath, "utf8");
-		expect(content).toContain("**/dist/");
-		expect(content).toContain("**/coverage/");
+		for (const pattern of patterns) {
+			expect(content).toContain(pattern);
+		}
 	});
 
 	it("ends with project-specific exclusions marker", () => {

@@ -22,3 +22,7 @@ trustPolicy: no-downgrade
 peerDependencyRules:
   allowedVersions:
     "eslint-plugin-jsx-a11y>eslint": ">=10"
+# htmlhint's newest release (1.9.2) still asks for glob 13, which has GHSA advisories fixed in 14.0.6
+# only. Remove this once an htmlhint release takes glob 14.0.6 or later.
+overrides:
+  "htmlhint>glob": ^14.0.6

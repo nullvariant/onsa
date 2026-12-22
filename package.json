@@ -22,10 +22,10 @@
 		"@nullvariant/onsa-tsconfig": "workspace:*",
 		"@types/htmlhint": "^1.1.5",
 		"@types/node": "^24.0.3",
-		"@vitest/coverage-v8": "^3.2.4",
-		"eslint": "^10.3.0",
+		"@vitest/coverage-v8": "^4.1.12",
+		"eslint": "^10.17.0",
 		"typescript": "^6.0.3",
-		"vitest": "^3.2.4",
+		"vitest": "^4.1.12",
 		"yaml": "^2.9.0"
 	}
 }
