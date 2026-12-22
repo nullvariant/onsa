@@ -105,7 +105,7 @@ The pin is the full commit SHA of an onsa release, with the version tag of that 
    uses: nullvariant/onsa/.github/workflows/secret-scan.yml@<40-hex-sha> # v1.2.3
    ```
 
-6. Copy `configs/workflows/secret-scan-audit-caller.yml` to `.github/workflows/secret-scan-audit.yml` with the same SHA and tag.
+6. Copy `configs/workflows/secret-scan-audit-caller.yml` to `.github/workflows/secret-scan-audit.yml` and `configs/workflows/dependency-audit-caller.yml` to `.github/workflows/dependency-audit.yml`, with the same SHA and tag.
 7. Remove every job whose purpose is a secret scan (a SAST job that includes a secrets ruleset is not one) and that runs directly, such as `gitleaks/gitleaks-action`, in `ci.yml`, `security.yml` or a file of its own: `secret-scan.yml` is the single entry point, and a second scan is a second thing to keep working. Delete the file if the scan is all it does; otherwise delete only that job. Keep the rest of the workflow. Note any repository secret only that job used (for example `GITLEAKS_LICENSE`) so it can be deleted, and update a required status check that named the removed job.
 8. Add the outer layer (see above).
 
@@ -115,16 +115,17 @@ If the repository's `.gitignore` ignores names that contain `secret` (a pattern 
 
 ### The checks that run with the scan
 
-Both run even when the scan failed, so every failure is reported at once, and both print no file content.
+All run even when the scan failed, so every failure is reported at once, and none prints file content.
 
 - **Conformance.** CI fails when the repository's `.gitleaks.toml` differs from onsa's `configs/gitleaks/.gitleaks.toml` at the pinned onsa commit. It prints the SHA-256 of both files. The scan itself always uses onsa's file from the pinned checkout, not the repository's copy, so a copy that was edited fails the conformance check but cannot weaken the scan. pre-push applies the same check to the `.gitleaks.toml` of the commit being pushed.
+- **Callers.** CI fails when `.github/workflows/` lacks a copy of one of the `configs/workflows/*-caller.yml` templates of the pinned onsa commit, or a copy differs from its template in more than the pin. When a release of onsa distributes a new check, every repository that takes the release fails until it has the caller, so no repository can be left out unnoticed.
 - **References.** CI reads two kinds of file, by different rules. In `.github/workflows/*.yml|yaml` and every `action.yml|yaml` of the repository (found with `git ls-files`), every line that names the onsa repository must be `@<40-hex-sha> # v<version>`; comment lines are not read. In `.pre-commit-config.yaml` the unit is the entry: a `- repo:` line (or a one-line flow entry `- {repo: ..., rev: ...}`) that names the onsa repository opens the onsa entry, and the `rev` lines inside it must be `rev: <40-hex-sha> # frozen: v<version>` (no space before the colon, no quotes around the key); the entry needs one and ends at the next list item at its depth or a shallower one, whatever that item starts with. A reference to `secret-scan.yml` and the `rev` of the onsa entry must also be the commit the running `secret-scan.yml` was pinned to. The check reads the text of each line; it does not parse YAML (no YAML tool is assumed to be installed). This check catches the common mistakes (a tag, a branch, a missing rev, a mistyped or another SHA). It reads the text of each line and does not parse YAML (no YAML tool is assumed to be installed), and it does not try to stop a deliberate evasion by YAML spelling (an alias, an anchor, a tag on a key, a quoted key, a name written with escapes such as `\x61`, a flow mapping that spans lines): those are not judged. Beyond the rules above it fails on any line of a workflow or an action that names the onsa repository without the pinned form (so a `uses:` over several lines is caught too), and in `.pre-commit-config.yaml` on a line that names the onsa repository and is neither a `- repo:` line nor a one-line flow entry (a `repo:` that follows its `rev:`, say), because its `rev` cannot be told from the lines, and on a merge key (`<<:`) inside the onsa entry.
 
 ### Bumping
 
 Update the pin and the config together, in one commit:
 
-1. Update the SHA and tag in `.github/workflows/secret-scan.yml` and `.github/workflows/secret-scan-audit.yml`, and the `rev` of the onsa repository in `.pre-commit-config.yaml`. The reference check fails unless they are the same commit.
+1. Update the SHA and tag in every caller of onsa in `.github/workflows/` (copy the callers the new release adds), and the `rev` of the onsa repository in `.pre-commit-config.yaml`. The reference check fails unless they are the same commit.
 2. Re-copy `configs/gitleaks/.gitleaks.toml` from the new commit to `.gitleaks.toml`.
 3. Update the `rev` of the gitleaks hook in `.pre-commit-config.yaml` to the template of the new commit, and update the gitleaks on your `PATH` if the pinned version changed.
 
@@ -144,6 +145,17 @@ In this order:
 ### Reusable security workflow
 
 `.github/workflows/security.yml` bundles dependency review and Semgrep. It does not scan for secrets; use `secret-scan.yml`.
+
+## Dependency audit
+
+`.github/workflows/dependency-audit.yml` audits every dependency a repository declares for known vulnerabilities. Every repository calls it with the same file, `configs/workflows/dependency-audit-caller.yml`, whatever its language; one that declares no dependency passes.
+
+- **What fails it.** A vulnerability of any severity; a `package.json` or `pyproject.toml` that declares dependencies without a `pnpm-lock.yaml` or `pylock.toml` that locks them; a lockfile or requirements file of another tool, which would otherwise go unaudited.
+- **An audit that could not be completed fails too** (status 2): an unreachable registry is not the same as no vulnerability.
+- **Nothing of the repository can weaken it.** Only the lockfiles are read, nothing is installed, and the repository's `packageManager`, `.npmrc` and `auditConfig` are not used. The tool versions are fixed in the workflow and in onsa's `package.json`.
+- **No exceptions yet.** A vulnerability without a fixed version keeps the audit red until the dependency is replaced or a fix is published.
+
+A repository that takes it removes its own `pnpm audit` and `pip-audit` jobs.
 
 ## Dependency update bots
 

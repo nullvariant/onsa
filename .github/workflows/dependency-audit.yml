@@ -1,0 +1,118 @@
+name: Dependency Audit
+
+# Reusable audit of every dependency a repository declares, for every repository; one that
+# declares none passes. See configs/workflows/dependency-audit-caller.yml.
+#
+# scripts/ci/audit-dependencies.py reads the tracked lockfiles, from the onsa commit the caller
+# pinned (job.workflow_sha). The caller's dependencies are not installed, its settings are not
+# read, and the versions of the audit tools are fixed here and in onsa's package.json, so a pull
+# request cannot change what audits it.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  dependency-audit:
+    name: Dependency Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
+        with:
+          egress-policy: audit # audit, not block: the tools and the advisories come from npm, PyPI and GitHub release assets, whose hosts are not pinned down
+
+      # In a directory of its own: pnpm/action-setup would read a package.json in the workspace.
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          path: audited-repository
+          persist-credentials: false
+
+      # This step and the fetch step below are the same in every job that fetches onsa (the jobs of
+      # secret-scan.yml and dependency-audit.yml and the two jobs of ci.yml); only ONSA_SPARSE_PATHS differs. A step cannot
+      # be shared between jobs, and a composite action would have to come from a checkout that
+      # needs the commit resolved here, so tests/workflows.test.mts keeps the copies equal.
+      # job.workflow_sha and job.workflow_repository describe the file that defines this job,
+      # i.e. the onsa commit the caller pinned. The github context describes the caller, and a
+      # fork of onsa that a caller pins is resolved through job.workflow_repository.
+      - name: Resolve the pinned onsa commit
+        id: pinned-onsa
+        env:
+          ONSA_SHA: ${{ job.workflow_sha }}
+          ONSA_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if ! echo "$ONSA_SHA" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error::Could not resolve the onsa commit of this workflow (job.workflow_sha='$ONSA_SHA')"
+            exit 1
+          fi
+          if ! echo "$ONSA_REPOSITORY" | grep -qE '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "::error::Could not resolve the onsa repository of this workflow (job.workflow_repository='$ONSA_REPOSITORY')"
+            exit 1
+          fi
+          echo "sha=$ONSA_SHA" >> "$GITHUB_OUTPUT"
+          echo "repository=$ONSA_REPOSITORY" >> "$GITHUB_OUTPUT"
+
+      # A plain git fetch, not actions/checkout: that action places a repository inside the
+      # work tree only, and onsa's scripts and configs must stay out of the tree being scanned.
+      # The directory is written to PINNED_ONSA_DIRECTORY for the steps that follow, so the path is
+      # spelled once.
+      - name: Fetch onsa scripts and configs at the pinned commit
+        env:
+          ONSA_SHA: ${{ steps.pinned-onsa.outputs.sha }}
+          ONSA_REPOSITORY: ${{ steps.pinned-onsa.outputs.repository }}
+          ONSA_REMOTE_BASE: https://github.com
+          ONSA_SPARSE_PATHS: scripts/ci
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          pinned_onsa_directory="${RUNNER_TEMP}/pinned-onsa"
+          git init -q "$pinned_onsa_directory"
+          # The paths are split on purpose.
+          # shellcheck disable=SC2086
+          git -C "$pinned_onsa_directory" sparse-checkout set --cone $ONSA_SPARSE_PATHS
+          git -C "$pinned_onsa_directory" remote add origin "${ONSA_REMOTE_BASE}/${ONSA_REPOSITORY}.git"
+          git -C "$pinned_onsa_directory" fetch -q --depth 1 origin "$ONSA_SHA"
+          git -C "$pinned_onsa_directory" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          fetched_sha="$(git -C "$pinned_onsa_directory" rev-parse HEAD)"
+          if [ "$fetched_sha" != "$ONSA_SHA" ]; then
+            echo "::error::Fetched ${fetched_sha} instead of the pinned ${ONSA_SHA}"
+            exit 1
+          fi
+          echo "PINNED_ONSA_DIRECTORY=${pinned_onsa_directory}" >> "$GITHUB_ENV"
+
+      - name: Read the pnpm version of onsa
+        id: pnpm
+        run: |
+          version="$(sed -nE 's/^.*"packageManager": "pnpm@([0-9.]+)".*$/\1/p' "${PINNED_ONSA_DIRECTORY}/package.json")"
+          if [ -z "$version" ]; then
+            echo "::error::onsa's package.json names no pnpm version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: ${{ steps.pnpm.outputs.version }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+          checksum: "a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5"
+          enable-cache: false
+          working-directory: ${{ runner.temp }}
+          ignore-empty-workdir: true
+          python-version: "3.14"
+
+      - name: Audit the lockfiles
+        run: python3 -I "${PINNED_ONSA_DIRECTORY}/scripts/ci/audit-dependencies.py" audited-repository
