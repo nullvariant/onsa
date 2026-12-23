@@ -354,6 +354,7 @@ const scanStepName = "Scan the commits of this event";
 const conformanceStepName =
 	"Check .gitleaks.toml conformance (verbatim copy of onsa's)";
 const referencesStepName = "Check onsa references are pinned by SHA";
+const callersStepName = "Check the callers of onsa's workflows are in place";
 
 describe("secret-scan.yml", () => {
 	const raw = readFileSync(
@@ -424,13 +425,16 @@ describe("secret-scan.yml", () => {
 			scanStepName,
 			conformanceStepName,
 			referencesStepName,
+			callersStepName,
 		]);
 	});
 
 	it("has no condition on any step but the checks that must run after a failure, and no way to end the job early", () => {
 		for (const step of steps) {
 			const expected =
-				step.name === conformanceStepName || step.name === referencesStepName
+				step.name === conformanceStepName ||
+				step.name === referencesStepName ||
+				step.name === callersStepName
 					? "${{ !cancelled() }}"
 					: undefined;
 			expect(step.if, step.name).toBe(expected);
@@ -506,6 +510,7 @@ describe("secret-scan.yml", () => {
 		).env?.ONSA_SPARSE_PATHS?.split(" ");
 		expect(sparse).toEqual([
 			"configs/gitleaks",
+			"configs/workflows",
 			"scripts/secret-scan",
 			"scripts/ci",
 		]);
@@ -529,7 +534,9 @@ describe("secret-scan.yml", () => {
 		expect(readPaths.size).toBeGreaterThan(3);
 		for (const path of readPaths) {
 			expect(
-				(sparse ?? []).some((directory) => path.startsWith(`${directory}/`)),
+				(sparse ?? []).some((directory) =>
+					`${path}/`.startsWith(`${directory}/`),
+				),
 				path,
 			).toBe(true);
 		}
@@ -613,7 +620,8 @@ describe("secret-scan.yml", () => {
 				ONSA_SHA: "${{ steps.pinned-onsa.outputs.sha }}",
 				ONSA_REPOSITORY: "${{ steps.pinned-onsa.outputs.repository }}",
 				ONSA_REMOTE_BASE: "https://github.com",
-				ONSA_SPARSE_PATHS: "configs/gitleaks scripts/secret-scan scripts/ci",
+				ONSA_SPARSE_PATHS:
+					"configs/gitleaks configs/workflows scripts/secret-scan scripts/ci",
 				GIT_TERMINAL_PROMPT: "0",
 			});
 		});
@@ -910,30 +918,33 @@ describe("every job that fetches onsa resolves and fetches the pinned commit the
 		secretScanJobId,
 		fetchStepName,
 	);
-	const sparsePathsByJob: Record<string, string> = {
-		"gitignore-conformance": "configs/gitignore scripts/ci",
-		"python-config-conformance": "configs/python scripts/ci",
-	};
-
-	it.each(Object.keys(sparsePathsByJob))("in the %s job of ci.yml", (jobId) => {
-		const resolveStep = findStep("ci.yml", jobId, resolveStepName);
+	it.each([
+		["ci.yml", "gitignore-conformance", "configs/gitignore scripts/ci"],
+		["ci.yml", "python-config-conformance", "configs/python scripts/ci"],
+		["dependency-audit.yml", "dependency-audit", "scripts/ci"],
+	])("in %s, job %s", (workflow, jobId, sparsePaths) => {
+		const resolveStep = findStep(workflow, jobId, resolveStepName);
 		expect(resolveStep.run).toBe(referenceResolve.run);
 		expect(resolveStep.env).toEqual(referenceResolve.env);
 		expect(resolveStep.id).toBe("pinned-onsa");
-		const fetchStep = findStep("ci.yml", jobId, fetchStepName);
+		const fetchStep = findStep(workflow, jobId, fetchStepName);
 		expect(fetchStep.run).toBe(referenceFetch.run);
 		expect(fetchStep.env).toEqual({
 			...referenceFetch.env,
-			ONSA_SPARSE_PATHS: sparsePathsByJob[jobId],
+			ONSA_SPARSE_PATHS: sparsePaths,
 		});
-		const steps: Step[] = readWorkflow("ci.yml").jobs[jobId].steps;
+		const steps: Step[] = readWorkflow(workflow).jobs[jobId].steps;
 		expect(steps.some((step) => step.with?.repository !== undefined)).toBe(
 			false,
 		);
 	});
 
 	it("with a comment on each copy that says why it is a copy", () => {
-		for (const workflow of ["secret-scan.yml", "ci.yml"]) {
+		for (const workflow of [
+			"secret-scan.yml",
+			"ci.yml",
+			"dependency-audit.yml",
+		]) {
 			const raw = readFileSync(resolve(workflowsDirectory, workflow), "utf8");
 			const copies = raw.split("      - name: Resolve the pinned onsa commit");
 			expect(copies.length, workflow).toBeGreaterThan(1);
@@ -980,6 +991,11 @@ describe("the egress policy of the workflows", () => {
 		{ workflow: "ci.yml", job: "python-config-conformance", policy: "audit" },
 		{ workflow: "security.yml", job: "dependency-review", policy: "audit" },
 		{ workflow: "onsa-ci.yml", job: "secret-scan-tests", policy: "audit" },
+		{
+			workflow: "dependency-audit.yml",
+			job: "dependency-audit",
+			policy: "audit",
+		},
 	];
 
 	it.each(expectations)("is $policy for $job of $workflow", ({
@@ -1060,6 +1076,16 @@ describe("onsa-ci.yml secret-scan-tests job", () => {
 describe.each([
 	["secret-scan-caller.yml", "secret-scan", { push: null, pull_request: null }],
 	["secret-scan-audit-caller.yml", "secret-scan-audit", undefined],
+	[
+		"dependency-audit-caller.yml",
+		"dependency-audit",
+		{
+			push: { branches: ["main"] },
+			pull_request: null,
+			schedule: [{ cron: "43 3 * * 1" }],
+			workflow_dispatch: null,
+		},
+	],
 ])("configs/workflows/%s", (fileName, callerJobId, expectedTriggers) => {
 	const raw = readFileSync(
 		resolve(configsDirectory, "workflows", fileName),
@@ -1067,7 +1093,7 @@ describe.each([
 	);
 	const workflow = parse(raw);
 
-	it("triggers on the events it is for, with no filter", () => {
+	it("triggers on the events it is for", () => {
 		if (expectedTriggers) {
 			expect(workflow.on).toEqual(expectedTriggers);
 		} else {
@@ -1083,7 +1109,7 @@ describe.each([
 	it("pins onsa's reusable workflow by a full SHA with the tag in a trailing comment", () => {
 		const uses: string = workflow.jobs[callerJobId].uses;
 		expect(uses).toMatch(
-			/^nullvariant\/onsa\/\.github\/workflows\/secret-scan\.yml@[0-9a-f]{40}$/,
+			/^nullvariant\/onsa\/\.github\/workflows\/(?:secret-scan|dependency-audit)\.yml@[0-9a-f]{40}$/,
 		);
 		expect(raw).toMatch(/@[0-9a-f]{40} # vX\.Y\.Z\n/);
 	});
@@ -1104,6 +1130,57 @@ describe.each([
 			.join("\n");
 		expect(comments).not.toMatch(
 			/placeholder|release tag yet|Copy this file|Usage:|configs\/|-caller\.yml/i,
+		);
+	});
+});
+
+describe("dependency-audit.yml", () => {
+	const workflow = readWorkflow("dependency-audit.yml");
+	const job = workflow.jobs["dependency-audit"];
+	const steps: Step[] = job.steps;
+
+	it("triggers on workflow_call only, without inputs that could weaken it", () => {
+		expect(workflow.on).toEqual({ workflow_call: null });
+	});
+
+	it("grants no permissions at the top and only contents: read to the job", () => {
+		expect(workflow.permissions).toEqual({});
+		expect(job.permissions).toEqual({ contents: "read" });
+	});
+
+	it("has no condition on any step, tolerates no failure and never installs the caller's dependencies", () => {
+		for (const step of steps) {
+			expect(step.if, step.name).toBeUndefined();
+			expect(step, step.name).not.toHaveProperty("continue-on-error");
+			expect(step.run ?? "", step.name).not.toMatch(/install|\|\| true/);
+		}
+	});
+
+	it("takes the pnpm version from onsa's package.json, not from the caller's", () => {
+		const step = findStep(
+			"dependency-audit.yml",
+			"dependency-audit",
+			"Read the pnpm version of onsa",
+		);
+		withRunner((runner) => {
+			writeFiles(runner.pinnedOnsaDirectory, {
+				"package.json": readFileSync(
+					resolve(repositoryRoot, "package.json"),
+					"utf8",
+				),
+			});
+			const result = runStep(step, runner);
+			expect(result.status, result.output).toBe(0);
+			expect(result.githubOutput).toMatch(/^version=\d+\.\d+\.\d+\n$/);
+			writeFiles(runner.pinnedOnsaDirectory, { "package.json": "{}\n" });
+			expect(runStep(step, runner).status).toBe(1);
+		});
+	});
+
+	it("is what onsa runs on itself, by a local path", () => {
+		const caller = readWorkflow("onsa-dependency-audit.yml");
+		expect(caller.jobs["dependency-audit"].uses).toBe(
+			"./.github/workflows/dependency-audit.yml",
 		);
 	});
 });

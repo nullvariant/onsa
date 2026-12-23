@@ -146,8 +146,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # This step and the fetch step below are the same in every job that fetches onsa (the job of
-      # secret-scan.yml and the two jobs of ci.yml); only ONSA_SPARSE_PATHS differs. A step cannot
+      # This step and the fetch step below are the same in every job that fetches onsa (the jobs of
+      # secret-scan.yml and dependency-audit.yml and the two jobs of ci.yml); only ONSA_SPARSE_PATHS differs. A step cannot
       # be shared between jobs, and a composite action would have to come from a checkout that
       # needs the commit resolved here, so tests/workflows.test.mts keeps the copies equal.
       # job.workflow_sha and job.workflow_repository describe the file that defines this job,
@@ -219,8 +219,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # This step and the fetch step below are the same in every job that fetches onsa (the job of
-      # secret-scan.yml and the two jobs of ci.yml); only ONSA_SPARSE_PATHS differs. A step cannot
+      # This step and the fetch step below are the same in every job that fetches onsa (the jobs of
+      # secret-scan.yml and dependency-audit.yml and the two jobs of ci.yml); only ONSA_SPARSE_PATHS differs. A step cannot
       # be shared between jobs, and a composite action would have to come from a checkout that
       # needs the commit resolved here, so tests/workflows.test.mts keeps the copies equal.
       # job.workflow_sha and job.workflow_repository describe the file that defines this job,

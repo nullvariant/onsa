@@ -1,4 +1,10 @@
-import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import {
+	chmodSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -44,6 +50,68 @@ describe("scripts/ci conformance checks", () => {
 
 	afterEach(() => {
 		rmSync(directory, { recursive: true, force: true });
+	});
+
+	describe("check-callers-conformance.sh", () => {
+		const templates = join(repositoryRoot, "configs/workflows");
+		const pin = `@${"a".repeat(40)} # v1.2.3`;
+
+		/** What a repository has after it copied and pinned every template. */
+		function copyCallers(): Record<string, string> {
+			const names = readdirSync(templates);
+			expect(names.length).toBeGreaterThanOrEqual(3);
+			return Object.fromEntries(
+				names.map((name) => [
+					name.replace("-caller.yml", ".yml"),
+					readFileSync(join(templates, name), "utf8").replace(
+						/@0{40} # vX\.Y\.Z/,
+						pin,
+					),
+				]),
+			);
+		}
+
+		function checkCallers(callers: Record<string, string>) {
+			writeFiles(directory, callers);
+			return runCiScript("check-callers-conformance.sh", [
+				templates,
+				directory,
+			]);
+		}
+
+		it("passes copies that differ from the templates in the pin only", () => {
+			const result = checkCallers({ ...copyCallers(), "ci.yml": "name: CI\n" });
+			expect(result.status, result.output).toBe(0);
+		});
+
+		it("names every caller that is missing", () => {
+			const callers = copyCallers();
+			delete callers["dependency-audit.yml"];
+			delete callers["secret-scan-audit.yml"];
+			const result = checkCallers(callers);
+			expect(result.status).toBe(EXIT_FINDINGS);
+			expect(result.output).toContain("dependency-audit.yml is missing");
+			expect(result.output).toContain("secret-scan-audit.yml is missing");
+		});
+
+		it("fails a copy with an edit beside the pin", () => {
+			const callers = copyCallers();
+			callers["dependency-audit.yml"] = callers["dependency-audit.yml"].replace(
+				"  pull_request:\n",
+				"",
+			);
+			const result = checkCallers(callers);
+			expect(result.status).toBe(EXIT_FINDINGS);
+			expect(result.output).toContain("dependency-audit.yml differs");
+		});
+
+		it("refuses when onsa's templates are not there", () => {
+			const result = runCiScript("check-callers-conformance.sh", [
+				join(directory, "none"),
+				directory,
+			]);
+			expect(result.status).toBe(EXIT_REFUSED);
+		});
 	});
 
 	describe("check-gitignore-conformance.sh", () => {
